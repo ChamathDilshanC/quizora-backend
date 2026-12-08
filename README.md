@@ -119,7 +119,7 @@ Flyway runs the migrations in `src/main/resources/db/migration` at startup. Appl
 ## Behaviour worth knowing
 
 - A job is retried up to 3 times; after that it is marked failed and the message goes to the dead-letter queue. A job stuck for 30 minutes is marked failed.
-- Daily limits per user (defaults): 20 uploads, 10 quiz generations. If Redis is down, these operations are refused rather than left unmetered.
+- Daily limits per user (defaults): 20 uploads (and 40 upload URLs), 10 quiz generations. If Redis is down, these operations are refused rather than left unmetered.
 - Vector search has no approximate index on purpose: it is always limited to one document.
 - Scanned (image-only) documents are not supported; there is no OCR.
 

@@ -31,6 +31,7 @@ public class DocumentService {
     public record UploadTicket(URI uploadUrl, String s3Key, Instant expiresAt) {}
 
     private static final String QUOTA = "upload";
+    private static final String URL_QUOTA = "upload-url";
 
     private final DocumentRepository documents;
     private final DocumentStorage storage;
@@ -59,6 +60,9 @@ public class DocumentService {
 
     public UploadTicket requestUpload(String userId, String fileName, String contentType, long sizeBytes) {
         policy.check(fileName, contentType, sizeBytes);
+        // Every URL lets the caller store up to the size limit, registered or not, so URLs are metered too. The factor
+        // leaves room for failed or abandoned uploads.
+        quota.consume(URL_QUOTA, userId, uploadsPerDay * 2);
         var key = policy.newKey(userId, contentType);
         var presigned = storage.presignUpload(key, contentType, sizeBytes);
         return new UploadTicket(presigned.url(), key, presigned.expiresAt());

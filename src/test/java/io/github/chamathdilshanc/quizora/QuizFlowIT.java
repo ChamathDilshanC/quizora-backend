@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
@@ -88,6 +89,7 @@ class QuizFlowIT {
         registry.add("quizora.ai.provider", () -> "stub");
         registry.add("quizora.worker.wait-time", () -> "1s");
         registry.add("quizora.limits.quizzes-per-day", () -> "3");
+        registry.add("quizora.limits.uploads-per-day", () -> "2");
     }
 
     @BeforeAll
@@ -245,6 +247,37 @@ class QuizFlowIT {
 
         assertThat(result.getStatus()).isEqualTo(429);
         assertThat(result.getHeader("Retry-After")).isNotBlank();
+    }
+
+    @Test
+    void uploadUrlsAreLimitedEvenWhenNothingIsRegistered() throws Exception {
+        var user = user();
+        var request = Map.of("fileName", "a.txt", "contentType", "text/plain", "sizeBytes", 10);
+        for (int i = 0; i < 4; i++) {
+            expect(200, user, body(post("/api/v1/documents/upload-url"), request));
+        }
+
+        expect(429, user, body(post("/api/v1/documents/upload-url"), request));
+    }
+
+    @Test
+    void onlyTheConfiguredOriginMayCallFromABrowser() throws Exception {
+        var allowed = mvc.perform(options("/api/v1/documents")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key"))
+                .andReturn()
+                .getResponse();
+        var denied = mvc.perform(options("/api/v1/documents")
+                        .header("Origin", "https://evil.example")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(allowed.getStatus()).isEqualTo(200);
+        assertThat(allowed.getHeader("Access-Control-Allow-Origin")).isEqualTo("http://localhost:3000");
+        assertThat(denied.getStatus()).isEqualTo(403);
+        assertThat(denied.getHeader("Access-Control-Allow-Origin")).isNull();
     }
 
     @Test
