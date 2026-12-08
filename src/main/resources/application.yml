@@ -1,0 +1,85 @@
+# Quizora AI backend configuration. Every environment-specific value comes from an environment variable.
+# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-09
+spring:
+  application:
+    name: quizora-backend
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/quizora}
+    username: ${DB_USERNAME:quizora}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+      timeout: 2s
+  mvc:
+    problemdetails:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"
+
+quizora:
+  worker:
+    enabled: ${WORKER_ENABLED:true}
+    concurrency: ${WORKER_CONCURRENCY:2}
+    wait-time: 20s
+    visibility-timeout: 5m
+    max-attempts: 3
+    stale-after: 30m
+  security:
+    issuer-uri: ${JWT_ISSUER_URI:}
+    client-id: ${JWT_CLIENT_ID:}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  aws:
+    region: ${AWS_REGION:ap-south-1}
+    # Endpoint overrides are only for local emulators; leave empty on AWS.
+    s3-endpoint: ${S3_ENDPOINT:}
+    s3-public-endpoint: ${S3_PUBLIC_ENDPOINT:}
+    sqs-endpoint: ${SQS_ENDPOINT:}
+  storage:
+    bucket: ${S3_BUCKET:quizora-uploads}
+    upload-url-ttl: 10m
+  queues:
+    ingest-url: ${SQS_INGEST_QUEUE_URL:}
+    generate-url: ${SQS_GENERATE_QUEUE_URL:}
+  limits:
+    upload-max-bytes: ${UPLOAD_MAX_BYTES:20971520}
+    uploads-per-day: ${UPLOAD_DAILY_LIMIT:20}
+    quizzes-per-day: ${QUIZ_DAILY_LIMIT:10}
+    max-extracted-chars: ${MAX_EXTRACTED_CHARS:600000}
+    extraction-timeout: 60s
+  ai:
+    # "bedrock" calls AWS; "stub" is a deterministic offline fake for local development and tests only.
+    provider: ${AI_PROVIDER:bedrock}
+    llm-model: ${LLM_MODEL:global.anthropic.claude-haiku-5-5}
+    llm-effort: ${LLM_EFFORT:medium}
+    llm-max-tokens: ${LLM_MAX_TOKENS:16000}
+    embedding-model: ${EMBEDDING_MODEL:amazon.titan-embed-text-v2:0}
+    embedding-concurrency: 4
