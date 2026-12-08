@@ -13,7 +13,7 @@ This file adds backend-specific rules to the canonical project policy in the par
 
 ## 1. Repository purpose
 
-Spring Boot REST API and SQS worker for Quizora AI: document ingest into pgvector, RAG-based MCQ generation, server-side scoring, attempt history. Status: **not scaffolded**.
+Spring Boot REST API and SQS worker for Quizora AI: document ingest into pgvector, RAG-based MCQ generation, server-side scoring, attempt history. Status: **MVP implemented** (Java 21, Spring Boot 4.1, Maven).
 
 ## 2. Required reading sequence
 
@@ -24,22 +24,22 @@ Spring Boot REST API and SQS worker for Quizora AI: document ingest into pgvecto
 
 ## 3. Backend boundaries (non-negotiable)
 
-- **Answer secrecy:** `correct_index` and explanations are never part of any response DTO before an attempt is submitted. Use separate DTOs; never serialize JPA entities directly. Keep a contract test that enforces this.
+- **Answer secrecy:** `correct_index` and explanations are never part of any response DTO before an attempt is submitted. Use separate DTOs; never serialize domain records or database rows directly (there is no JPA). Keep a contract test that enforces this.
 - **Ownership:** every repository query for user data filters by the authenticated `user_id`. Check ownership in the service layer. Return `404` for resources the caller does not own.
 - **Upload keys:** presigned URLs only for keys under `users/{userId}/`; reject any `s3Key` outside the caller's prefix; verify the object with `HeadObject` before creating a document.
-- **Untrusted input:** uploaded files are parsed with size, type, character, and time limits. Document text and LLM output are untrusted data; validate every generated question (4 options, `correctIndex` 0–3, no duplicates, valid `sourceChunkId`).
+- **Untrusted input:** uploaded files are parsed with size, type, character, and time limits. Document text and LLM output are untrusted data; validate every generated question (4 options, `correctIndex` 0–3, no duplicates, a source passage number within the passages that were sent).
 - **Secrets:** never commit secrets; read them from environment variables backed by Secrets Manager / SSM. Never log tokens, API keys, authorization headers, or full document text.
 
 ## 4. Module layering
 
-- Transport (controllers, SQS listeners, DTOs) → application services → domain → persistence / adapters.
+- Transport (controllers, SQS consumer, DTOs) → application services → domain → persistence / adapters.
 - Controllers and listeners stay thin; scoring and MCQ validation live in services/domain.
-- Feature modules (`document`, `ingestion`, `quiz`, `attempt`) may depend on `ai`, `jobs`, `common`, not on each other's internals. `ai` and `common` depend on no feature module. No circular dependencies.
+- Feature modules (`document`, `ingestion`, `quiz`, `attempt`) may depend on `ai`, `chunk`, `jobs`, `common`, and on each other's public service API only, never on repositories or other internals. `ai` and `common` depend on no feature module. No circular dependencies.
 - External providers (S3, SQS, Redis, LLM, embeddings, Tika) are reached only through adapters in `ai`/`jobs`/module adapters so they can be mocked and swapped.
 
 ## 5. Data and migrations
 
-- All schema changes go through the migration framework (Flyway — Assumption until scaffolded). Never edit an applied migration.
+- All schema changes go through Flyway (`src/main/resources/db/migration`). Never edit an applied migration. Persistence uses `JdbcClient`; do not introduce JPA without an ADR.
 - Use foreign keys, unique constraints, and CHECK constraints described in the parent `docs/ARCHITECTURE.md` (Database Relationships).
 - Related writes (chunks replacement, questions + quiz status, attempt + answers) run in one transaction.
 - Use parameterized queries only. Watch for N+1 queries; use bounded pagination (max 50).
@@ -68,7 +68,7 @@ Spring Boot REST API and SQS worker for Quizora AI: document ingest into pgvecto
 
 ## 9. Quality gates
 
-Run every check that exists here (format, static analysis, unit and integration tests, build, container build) and report actual results: Passed, Failed, Not applicable, Not run, or Blocked. Commands will be listed in [README.md](README.md) once the project is scaffolded. LLM and embedding providers are mocked in automated tests. Never invent results.
+Run every check that exists here (format, static analysis, unit and integration tests, build, container build) and report actual results: Passed, Failed, Not applicable, Not run, or Blocked. Commands are listed in [README.md](README.md); `./mvnw verify` is the main gate and needs Docker. Automated tests never call real LLM or embedding providers. Never invent results.
 
 ## 10. Brand Book
 
