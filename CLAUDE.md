@@ -13,4 +13,12 @@
 
 ## Project commands
 
-None yet — the Spring Boot project has not been scaffolded. Use only commands documented in README.md.
+```bash
+docker compose up -d                                        # local dependencies
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local     # API on :8081, stub AI
+./mvnw verify                                               # format check + all tests
+./mvnw spotless:apply                                       # fix formatting
+python local/smoke_test.py                                  # end-to-end check
+```
+
+`JAVA_HOME` must point to JDK 21. See README.md for details.

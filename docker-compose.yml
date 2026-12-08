@@ -1,0 +1,59 @@
+# Local development dependencies. No AWS account is needed.
+# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-09
+# Every port is bound to 127.0.0.1 only; the credentials here are for local use.
+# Postgres and Redis use ports 15432 and 16379 so they do not collide with locally installed servers.
+name: quizora-local
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg17
+    environment:
+      POSTGRES_DB: quizora
+      POSTGRES_USER: quizora
+      POSTGRES_PASSWORD: quizora-local-only
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quizora -d quizora"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.8-alpine
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports: ["127.0.0.1:9324:9324"]
+    volumes: ["./local/elasticmq.conf:/opt/elasticmq.conf:ro"]
+
+  s3:
+    image: adobe/s3mock:5.2.3
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: quizora-uploads
+    ports: ["127.0.0.1:9090:9090"]
+
+  # Stands in for Amazon Cognito, so the application has no login bypass of its own.
+  auth:
+    image: ghcr.io/navikt/mock-oauth2-server:8.0.1
+    environment:
+      SERVER_PORT: 8090
+      # Command-line tokens (client_credentials) use the client ID as the user; the browser login form sets its own.
+      JSON_CONFIG: >-
+        {"interactiveLogin": true, "tokenCallbacks": [{"issuerId": "default", "tokenExpiry": 28800,
+        "requestMappings": [
+        {"requestParam": "grant_type", "match": "client_credentials",
+        "claims": {"sub": "$${clientId}", "token_use": "access", "client_id": "quizora-local",
+        "aud": ["quizora-local"]}},
+        {"requestParam": "grant_type", "match": "*",
+        "claims": {"token_use": "access", "client_id": "quizora-local", "aud": ["quizora-local"]}}]}]}
+    ports: ["127.0.0.1:8090:8090"]
+
+volumes:
+  postgres-data:

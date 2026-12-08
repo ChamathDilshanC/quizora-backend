@@ -1,0 +1,6 @@
+# Only the build inputs are sent to the Docker daemon.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/

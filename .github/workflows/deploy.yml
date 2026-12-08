@@ -1,0 +1,100 @@
+# Workflow: Deploy
+# Purpose: Manually build, push and roll out the backend image to an AWS environment.
+# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-09
+#
+# Configure per GitHub environment (Settings > Environments), using the Terraform outputs of quizora-infra:
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECR_REPOSITORY_URL, DEPLOY_TARGET (ec2 | ecs)
+#   ec2: EC2_INSTANCE_ID, DEPLOY_DOCUMENT
+#   ecs: ECS_CLUSTER, ECS_SERVICES (space separated), ECS_TASK_FAMILIES (same order)
+# No AWS keys are stored in GitHub: the job assumes the role through OIDC.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [dev, prod]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    env:
+      IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: ./mvnw -B verify
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Build and push image
+        run: |
+          repository="${ECR_REPOSITORY_URL#*/}"
+          # Tags are immutable, so a re-run of the same commit reuses the pushed image.
+          if ! aws ecr describe-images --repository-name "$repository" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+        env:
+          ECR_REPOSITORY_URL: ${{ vars.ECR_REPOSITORY_URL }}
+
+      - name: Roll out on EC2
+        if: vars.DEPLOY_TARGET == 'ec2'
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          DOCUMENT: ${{ vars.DEPLOY_DOCUMENT }}
+        run: |
+          # The document only accepts an image of this repository; the role cannot run arbitrary commands.
+          command_id=$(aws ssm send-command             --instance-ids "$INSTANCE_ID"             --document-name "$DOCUMENT"             --parameters "image=$IMAGE"             --query Command.CommandId --output text)
+          status=Pending
+          for _ in $(seq 1 90); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID"               --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID"             --query '[Status, StandardOutputContent, StandardErrorContent]' --output text
+          test "$status" = Success
+
+      - name: Roll out on ECS
+        if: vars.DEPLOY_TARGET == 'ecs'
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          SERVICES: ${{ vars.ECS_SERVICES }}
+          FAMILIES: ${{ vars.ECS_TASK_FAMILIES }}
+        run: |
+          read -ra services <<< "$SERVICES"
+          read -ra families <<< "$FAMILIES"
+          for i in "${!services[@]}"; do
+            aws ecs describe-task-definition --task-definition "${families[$i]}" --query taskDefinition \
+              | jq --arg image "$IMAGE" '.containerDefinitions[0].image = $image
+                  | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
+                        .registeredAt, .registeredBy)' > task.json
+            arn=$(aws ecs register-task-definition --cli-input-json file://task.json \
+              --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster "$CLUSTER" --service "${services[$i]}" \
+              --task-definition "$arn" >/dev/null
+          done
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"

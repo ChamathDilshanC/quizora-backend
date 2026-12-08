@@ -1,0 +1,30 @@
+# Local development against docker-compose (no AWS account needed). Never activate in a deployed environment.
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/quizora}
+    password: ${DB_PASSWORD:quizora-local-only}
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:16379}
+
+springdoc:
+  api-docs:
+    enabled: true
+
+quizora:
+  worker:
+    wait-time: 2s
+  security:
+    issuer-uri: ${JWT_ISSUER_URI:http://localhost:8090/default}
+    client-id: ${JWT_CLIENT_ID:quizora-local}
+  aws:
+    s3-endpoint: ${S3_ENDPOINT:http://localhost:9090}
+    sqs-endpoint: ${SQS_ENDPOINT:http://localhost:9324}
+  queues:
+    ingest-url: ${SQS_INGEST_QUEUE_URL:http://localhost:9324/000000000000/ingest-jobs}
+    generate-url: ${SQS_GENERATE_QUEUE_URL:http://localhost:9324/000000000000/generate-jobs}
+  ai:
+    provider: ${AI_PROVIDER:stub}
