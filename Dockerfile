@@ -1,5 +1,5 @@
 # Container image for the Quizora AI backend (API and worker).
-# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-09
+# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-16
 
 FROM eclipse-temurin:21-jdk-noble AS build
 WORKDIR /src
@@ -12,6 +12,10 @@ RUN ./mvnw -B -q package -DskipTests -Dspotless.check.skip=true \
  && java -Djarmode=tools -jar target/quizora-backend.jar extract --layers --destination /extracted
 
 FROM eclipse-temurin:21-jre-noble
+# The base image is rebuilt less often than Ubuntu publishes security fixes, so install the pending ones here.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home quizora
 WORKDIR /app
 # Dependencies change rarely, so they get their own layers.

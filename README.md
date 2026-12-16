@@ -5,7 +5,7 @@
 | Repository | `quizora-backend` (Git submodule `backend/` of [`quizora-ai`](https://github.com/ChamathDilshanC/quizora-ai)) |
 | Maintainer | [@ChamathDilshanC](https://github.com/ChamathDilshanC) |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
+| Last Modified | 2026-12-16 |
 | Status | **MVP implemented** — verified locally with emulators and stub AI; not yet deployed or run against real AWS models |
 
 REST API and background worker for **Quizora AI**. It ingests uploaded documents into PostgreSQL + pgvector, generates multiple-choice quizzes with Retrieval-Augmented Generation, and scores answers on the server.
@@ -126,7 +126,7 @@ Flyway runs the migrations in `src/main/resources/db/migration` at startup. Appl
 ## CI and deployment
 
 - `.github/workflows/ci.yml`: format check, tests, image build, Trivy vulnerability scan, gitleaks secret scan.
-- `.github/workflows/deploy.yml`: manual deployment to `dev` or `prod` through GitHub OIDC. It needs the infrastructure from [`quizora-infra`](https://github.com/ChamathDilshanC/quizora-infra) and the environment variables listed at the top of the workflow.
+- `.github/workflows/deploy.yml`: manual deployment to `dev` or `prod` through GitHub OIDC. The image is scanned with Trivy again before it is pushed. It needs the infrastructure from [`quizora-infra`](https://github.com/ChamathDilshanC/quizora-infra) and the environment variables listed at the top of the workflow.
 
 ## Non-negotiable rules
 

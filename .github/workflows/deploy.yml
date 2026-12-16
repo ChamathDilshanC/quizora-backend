@@ -1,6 +1,6 @@
 # Workflow: Deploy
-# Purpose: Manually build, push and roll out the backend image to an AWS environment.
-# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-09
+# Purpose: Manually build, scan, push and roll out the backend image to an AWS environment.
+# Author: ChamathDilshanC | Created: 2026-12-09 | Last Modified: 2026-12-16
 #
 # Configure per GitHub environment (Settings > Environments), using the Terraform outputs of quizora-infra:
 #   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECR_REPOSITORY_URL, DEPLOY_TARGET (ec2 | ecs)
@@ -50,12 +50,17 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
-      - name: Build and push image
+      - name: Build, scan and push image
         run: |
           repository="${ECR_REPOSITORY_URL#*/}"
           # Tags are immutable, so a re-run of the same commit reuses the pushed image.
           if ! aws ecr describe-images --repository-name "$repository" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
-            docker build -t "$IMAGE" .
+            docker build --pull -t "$IMAGE" .
+            # Same gate as CI, repeated because the base image may have changed since the CI run.
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --timeout 20m --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --no-progress "$IMAGE"
             docker push "$IMAGE"
           fi
         env:
